@@ -12,7 +12,7 @@
   "exclude": ["node_modules", "build", "dist", ".vercel", "coverage"],
   "compilerOptions": {
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
-    "types": ["node", "vite/client"],
+    "types": ["node", "vite/client", "vitest/globals"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "Bundler",
