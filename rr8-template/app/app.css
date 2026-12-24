@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
-html,
-body {
-  font-family: "Montserrat", Arial, Helvetica, sans-serif;
+/* Tailwind 4 is CSS-first: design tokens live here, not in a JS config. */
+@theme {
+  --font-sans:
+    "Montserrat", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+    "Segoe UI Symbol", "Noto Color Emoji";
 }

@@ -46,7 +46,7 @@ _Skip the yak-shaving. Start shipping._
 ```bash
 npm install                 # 📦 grab the goods
 cp .env.example .env        # 🔑 DATABASE_URL already matches Docker
-npm run db:up               # 🐳 start Postgres (and Adminer)
+npm run db:up               # 🐳 start Postgres + Adminer
 npm run db:migrate          # 🗄️ create tables from prisma/schema.prisma
 npm run dev                 # 🏁 http://localhost:5173
 ```
@@ -96,7 +96,7 @@ A quick checklist so your shiny new app doesn't introduce itself as "rr8-templat
 | `npm run test:coverage`                  | Coverage report (v8)                                                                               |
 | `npm run test:e2e`                       | Playwright (starts the dev server itself)                                                          |
 | `npm run test:e2e:ui` / `test:e2e:debug` | Playwright UI mode / step-through debugger                                                         |
-| `npm run db:up` / `db:down`              | Start / stop the Docker services                                                                   |
+| `npm run db:up` / `db:down`              | Start / stop Postgres + Adminer (`docker compose`)                                                 |
 | `npm run db:setup`                       | `db:up`, wait 5s, then `db:migrate` (first-run shortcut)                                           |
 | `npm run db:migrate`                     | Create and apply a migration (`prisma migrate dev`)                                                |
 | `npm run db:generate`                    | Regenerate the Prisma client                                                                       |
@@ -116,7 +116,8 @@ rr8-template/
 │   │   ├── home.tsx          #    "/" route module (meta + component)
 │   │   └── __tests__/        #    unit tests live next to what they test
 │   ├── components/           #    shared React components (empty: yours to fill)
-│   ├── lib/                  #    helpers, db client, etc. (empty: yours to fill)
+│   ├── lib/
+│   │   └── db.server.ts      #    🗄️ Prisma client (server-only), import from "~/lib/db.server"
 │   └── app.css               #    Tailwind entry: `@import "tailwindcss";`
 ├── prisma/
 │   └── schema.prisma         # 🗄️ models (migrations land in prisma/migrations/)
@@ -128,6 +129,7 @@ rr8-template/
 ├── .react-router/            # 🤖 generated route types (never edit; gitignored)
 ├── build/                    # 📦 production output (gitignored)
 ├── docker-compose.yml        # 🐳 Postgres :5432 + Adminer :8080
+├── init.sql                  # runs once when the DB volume is first created (extensions, seeds)
 ├── prisma.config.ts          # Prisma 7 config (loads .env, sets schema & migrations path)
 ├── react-router.config.ts    # SSR on/off (on by default)
 ├── vite.config.ts            # Tailwind + React Router plugins, tsconfig paths
@@ -222,29 +224,7 @@ Types for `params`, `loaderData` and `actionData` are inferred for you. No hand-
 
 ### 3. Talk to the database
 
-> [!IMPORTANT]
-> Prisma 7 requires a **driver adapter** to connect. It isn't installed yet, so add it once:
->
-> ```bash
-> npm install @prisma/adapter-pg
-> ```
-
-Create `app/lib/db.server.ts`. The `.server` suffix guarantees it never ends up in the browser bundle:
-
-```ts
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
-
-declare global {
-  var __prisma: PrismaClient | undefined;
-}
-
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
-
-// Reuse one client across hot reloads in dev, or you'll run out of connections fast.
-export const prisma = globalThis.__prisma ?? new PrismaClient({ adapter });
-if (process.env.NODE_ENV !== "production") globalThis.__prisma = prisma;
-```
+The client is ready to go in [`app/lib/db.server.ts`](app/lib/db.server.ts). It wires up Prisma 7's required Postgres **driver adapter** (`@prisma/adapter-pg`), reuses one connection pool across hot reloads, and fails loudly if `DATABASE_URL` is missing. The `.server` suffix guarantees it never sneaks into the browser bundle. 🕵️
 
 Then use it in any loader or action:
 
@@ -309,12 +289,12 @@ Use Tailwind classes directly in JSX. For custom design tokens, Tailwind 4 is **
 @import "tailwindcss";
 
 @theme {
-  --color-brand: #344b3d;
-  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif; /* already there */
+  --color-brand: #344b3d; /* add your own tokens like this */
 }
 ```
 
-Now `bg-brand` and `font-sans` just work. (See the dragons below about `tailwind.config.ts`.)
+Now `bg-brand`, `text-brand` and friends just work. There's deliberately no `tailwind.config.ts`: Tailwind 4 doesn't read one unless you opt in with `@config`.
 
 ### 8. Environment variables
 
@@ -350,18 +330,14 @@ Ship `build/`, `package.json`, `package-lock.json`, `prisma/` and `prisma.config
 
 ## 🐉 Here be dragons (gotchas)
 
-| Symptom                                                  | Why                                                                                             | Fix                                                                                             |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Postgres container exits on first start                  | `init.sql` is currently an **empty directory**, not a file, and Postgres tries to run it as SQL | Replace it with a real file: `rmdir init.sql && touch init.sql` (put any seed SQL inside)       |
-| `docker-compose: command not found`                      | Newer Docker only ships `docker compose` (with a space)                                         | Install the compose shim, or change `db:up`/`db:down` in `package.json` to `docker compose ...` |
-| Compose warns `version is obsolete`                      | Harmless leftover in `docker-compose.yml`                                                       | Delete the `version:` line                                                                      |
-| `PrismaClient` complains about a missing adapter         | Prisma 7 needs a driver adapter                                                                 | [Recipe 3](#3-talk-to-the-database)                                                             |
-| `npm run build` fails with "Can't reach database server" | The build runs `prisma migrate deploy` first                                                    | Start the DB, or for a DB-less build run `npx prisma generate && npx react-router build`        |
-| `Cannot find module './+types/...'`                      | Route types aren't generated yet                                                                | `npm run typecheck` or start `npm run dev`                                                      |
-| Theme changes in `tailwind.config.ts` do nothing         | Tailwind 4 ignores JS config unless `app.css` has `@config`                                     | Put tokens in an `@theme` block ([Recipe 7](#7-style-things))                                   |
-| `npm test` never exits                                   | It's watch mode                                                                                 | Use `npx vitest run`                                                                            |
-| Playwright: "Executable doesn't exist"                   | Browsers not downloaded                                                                         | `npx playwright install`                                                                        |
-| Port 5432 already in use                                 | Another Postgres is running                                                                     | Stop it, or map `"5433:5432"` and update `DATABASE_URL`                                         |
+| Symptom                                                   | Why                                            | Fix                                                                                                                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build` fails with "Can't reach database server"  | The build runs `prisma migrate deploy` first   | Start the DB, or for a DB-less build: `DATABASE_URL=postgresql://x@localhost/x npx prisma generate && npx react-router build` (any well-formed URL works; nothing connects) |
+| `Cannot find module './+types/...'`                       | Route types aren't generated yet               | `npm run typecheck` or start `npm run dev`                                                                                                                                  |
+| `npm test` never exits                                    | It's watch mode                                | Use `npx vitest run`                                                                                                                                                        |
+| Playwright: "Executable doesn't exist"                    | Browsers not downloaded                        | `npx playwright install`                                                                                                                                                    |
+| `Bind for 0.0.0.0:5432 failed: port is already allocated` | Another Postgres is running                    | Stop it, or change the port in `docker-compose.yml` to `"5433:5432"` and use `:5433` in `DATABASE_URL`                                                                      |
+| Changes to `init.sql` don't run                           | It only runs when the data volume is brand new | `docker compose down -v` (💣 deletes data), then `npm run db:up`                                                                                                            |
 
 ### 📌 Pinned on purpose
 
@@ -383,10 +359,10 @@ runtime: node >= 22.22, ESM ("type": "module")
 routing: explicit config in app/routes.ts (NOT filesystem-based); route modules in app/routes/
 route_types: import type { Route } from "./+types/<file-basename>"  # generated into .react-router/
 path_alias: "~/*" -> "app/*"
-styling: tailwindcss@4 via @tailwindcss/vite; entry app/app.css; tailwind.config.ts is NOT loaded
+styling: tailwindcss@4 via @tailwindcss/vite; entry + @theme tokens in app/app.css; no JS tailwind config
 orm: prisma@7 (generator prisma-client-js, output node_modules/.prisma/client, import from "@prisma/client")
-orm_connection: requires driver adapter @prisma/adapter-pg (not yet installed); datasource url lives in prisma.config.ts
-db: postgresql 15 via docker-compose; DATABASE_URL in .env (see .env.example)
+orm_client: import { prisma } from "~/lib/db.server" (uses @prisma/adapter-pg); datasource url lives in prisma.config.ts
+db: postgresql 15 via `docker compose` (npm run db:up); DATABASE_URL in .env (see .env.example); init.sql runs on first volume creation
 unit_tests: vitest@5, jsdom, globals=true, setup tests/setup/test-setup.ts, pattern **/*.{test,spec}.?(c|m)[jt]s?(x), excludes tests/e2e
 e2e_tests: playwright, dir tests/e2e, baseURL http://localhost:5173, auto-starts dev server
 lint: eslint@10 flat config (eslint.config.cjs); *.config.* files skip the main rule block
@@ -406,7 +382,8 @@ npm run format:check   # or run `npm run format` to fix
 If you touched routes or the server, also smoke-test the real thing without needing a DB:
 
 ```bash
-npx react-router build && PORT=3999 npm start   # then: curl -s localhost:3999
+export DATABASE_URL=${DATABASE_URL:-postgresql://x@localhost/x}   # generate needs it set, not reachable
+npx prisma generate && npx react-router build && PORT=3999 npm start   # then: curl -s localhost:3999
 ```
 
 ### Conventions to follow

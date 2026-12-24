@@ -6,8 +6,7 @@
     "prisma/**/*",
     ".react-router/types/**/*",
     "vite.config.ts",
-    "react-router.config.ts",
-    "tailwind.config.ts"
+    "react-router.config.ts"
   ],
   "exclude": ["node_modules", "build", "dist", ".vercel", "coverage"],
   "compilerOptions": {

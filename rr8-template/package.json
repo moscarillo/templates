@@ -15,8 +15,8 @@
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
-    "db:up": "docker-compose up -d postgres",
-    "db:down": "docker-compose down",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
     "db:setup": "npm run db:up && sleep 5 && npm run db:migrate",
     "test": "vitest",
     "test:ui": "vitest --ui",
@@ -26,6 +26,7 @@
     "test:e2e:debug": "playwright test --debug"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@react-router/node": "^8.5.5",
     "@react-router/serve": "^8.5.5",
